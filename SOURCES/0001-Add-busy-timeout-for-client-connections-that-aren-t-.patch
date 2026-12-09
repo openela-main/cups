@@ -1,0 +1,114 @@
+diff -up cups-2.3.3op2/doc/help/man-cupsd.conf.html.busy-timeout cups-2.3.3op2/doc/help/man-cupsd.conf.html
+--- cups-2.3.3op2/doc/help/man-cupsd.conf.html.busy-timeout	2026-12-03 12:53:50.626741170 +0100
++++ cups-2.3.3op2/doc/help/man-cupsd.conf.html	2026-12-03 12:53:50.656987380 +0100
+@@ -301,7 +301,7 @@ Not all operating systems support TLS 1.
+ The default is "No".
+ <dt><a name="Timeout"></a><b>Timeout </b><i>seconds</i>
+ <dd style="margin-left: 5.0em">Specifies the HTTP request timeout.
+-The default is "900" (15 minutes).
++The default is "300" (5 minutes).
+ <dt><a name="WebInterface"></a><b>WebInterface yes</b>
+ <dd style="margin-left: 5.0em"><dt><b>WebInterface no</b>
+ <dd style="margin-left: 5.0em">Specifies whether the web interface is enabled.
+diff -up cups-2.3.3op2/man/cupsd.conf.5.busy-timeout cups-2.3.3op2/man/cupsd.conf.5
+--- cups-2.3.3op2/man/cupsd.conf.5.busy-timeout	2026-12-03 12:53:50.626963357 +0100
++++ cups-2.3.3op2/man/cupsd.conf.5	2026-12-03 12:53:50.657262907 +0100
+@@ -468,7 +468,7 @@ The default is "No".
+ .TP 5
+ \fBTimeout \fIseconds\fR
+ Specifies the HTTP request timeout.
+-The default is "900" (15 minutes).
++The default is "300" (5 minutes).
+ .\"#WebInterface
+ .TP 5
+ \fBWebInterface yes\fR
+diff -up cups-2.3.3op2/scheduler/conf.c.busy-timeout cups-2.3.3op2/scheduler/conf.c
+--- cups-2.3.3op2/scheduler/conf.c.busy-timeout	2026-12-03 12:53:50.644927651 +0100
++++ cups-2.3.3op2/scheduler/conf.c	2026-12-03 12:54:39.648522745 +0100
+@@ -754,7 +754,7 @@ cupsdReadConfiguration(void)
+ #else
+   SyncOnClose              = FALSE;
+ #endif /* CUPS_DEFAULT_SYNC_ON_CLOSE */
+-  Timeout                  = 900;
++  Timeout                  = DEFAULT_TIMEOUT;
+   WebInterface             = CUPS_DEFAULT_WEBIF;
+ 
+   BrowseLocalProtocols     = parse_protocols(CUPS_DEFAULT_BROWSE_LOCAL_PROTOCOLS);
+@@ -883,6 +883,9 @@ cupsdReadConfiguration(void)
+     return (0);
+   }
+ 
++  if ((TimeoutBusy = Timeout / 10) < 15)
++    TimeoutBusy = 15;
++
+   RunUser = getuid();
+ 
+   cupsdLogMessage(CUPSD_LOG_INFO, "Remote access is %s.",
+diff -up cups-2.3.3op2/scheduler/conf.h.busy-timeout cups-2.3.3op2/scheduler/conf.h
+--- cups-2.3.3op2/scheduler/conf.h.busy-timeout	2021-02-01 22:10:25.000000000 +0100
++++ cups-2.3.3op2/scheduler/conf.h	2026-12-03 12:53:50.657912215 +0100
+@@ -198,6 +198,8 @@ VAR int			MaxClients		VALUE(100),
+ 			HostNameLookups		VALUE(FALSE),
+ 					/* Do we do reverse lookups? */
+ 			Timeout			VALUE(DEFAULT_TIMEOUT),
++					/* Timeout between requests */
++			TimeoutBusy		VALUE(DEFAULT_TIMEOUT / 10),
+ 					/* Timeout during requests */
+ 			KeepAlive		VALUE(TRUE),
+ 					/* Support the Keep-Alive option? */
+diff -up cups-2.3.3op2/scheduler/main.c.busy-timeout cups-2.3.3op2/scheduler/main.c
+--- cups-2.3.3op2/scheduler/main.c.busy-timeout	2026-12-03 12:53:50.613613619 +0100
++++ cups-2.3.3op2/scheduler/main.c	2026-12-03 12:53:50.658091682 +0100
+@@ -113,7 +113,6 @@ main(int  argc,				/* I - Number of comm
+   cupsd_job_t		*job;		/* Current job */
+   cupsd_listener_t	*lis;		/* Current listener */
+   time_t		current_time,	/* Current time */
+-			activity,	/* Client activity timer */
+ 			senddoc_time,	/* Send-Document time */
+ 			expire_time,	/* Subscription expire time */
+ 			report_time,	/* Malloc/client/job report time */
+@@ -1052,13 +1051,19 @@ main(int  argc,				/* I - Number of comm
+       * Check the activity and close old clients...
+       */
+ 
+-      activity = current_time - Timeout;
+-      if (httpGetActivity(con->http) < activity && !con->pipe_pid)
++      if (httpGetActivity(con->http) < (current_time - Timeout) && !con->pipe_pid && !con->request)
+       {
+         cupsdLogMessage(CUPSD_LOG_DEBUG, "Closing client %d after %d seconds of inactivity.", con->number, Timeout);
+ 
+         cupsdCloseClient(con);
+         continue;
++      }
++      else if (httpGetActivity(con->http) < (current_time - TimeoutBusy) && (con->pipe_pid || con->request))
++      {
++        cupsdLogMessage(CUPSD_LOG_DEBUG, "Closing client %d after %d seconds of inactivity.", con->number, TimeoutBusy);
++
++        cupsdCloseClient(con);
++        continue;
+       }
+     }
+ 
+diff --git a/scheduler/main.c b/scheduler/main.c
+index 1d78745..defeb44 100644
+--- a/scheduler/main.c
++++ b/scheduler/main.c
+@@ -1746,11 +1746,16 @@ select_timeout(int fds)			/* I - Number of descriptors returned */
+   for (con = (cupsd_client_t *)cupsArrayFirst(Clients);
+        con;
+        con = (cupsd_client_t *)cupsArrayNext(Clients))
+-    if ((httpGetActivity(con->http) + Timeout) < timeout)
++  {
++    time_t contimeout = httpGetActivity(con->http) +
++                      ((con->pipe_pid || con->request) ? TimeoutBusy : Timeout);
++
++    if (contimeout < timeout)
+     {
+-      timeout = httpGetActivity(con->http) + Timeout;
++      timeout = contimeout;
+       why     = "timeout a client connection";
+     }
++  }
+ 
+  /*
+   * Write out changes to configuration and state files...
