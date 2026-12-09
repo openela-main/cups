@@ -22,7 +22,7 @@ Summary: CUPS printing system
 Name: cups
 Epoch: 1
 Version: 2.2.6
-Release: 68%{?dist}
+Release: 70%{?dist}
 License: GPLv2+ and LGPLv2 with exceptions and AML
 Url: http://www.cups.org/
 Source0: https://github.com/apple/cups/releases/download/v%{VERSION}/cups-%{VERSION}-source.tar.gz
@@ -229,6 +229,8 @@ Patch108: 0001-Updated-cupsFileGetConf-and-cupsFilePutConf-to-escap.patch
 Patch109: 0001-Fix-get_options-regression-Issue-1532.patch
 # https://github.com/OpenPrinting/cups/commit/6169ecd27408b87cf213639b694b958eebbbfb69
 Patch110: 0001-Fix-filter-PPD-keyword-processing-Issue-1562.patch
+# RHEL-319633 CVE-2026-118978 cups: Denial of service through inadequate timeouts for stalled chunked HTTP requests
+Patch111: 0001-Add-busy-timeout-for-client-connections-that-aren-t-.patch
 
 Patch1000: cups-lspp.patch
 
@@ -573,11 +575,12 @@ Sends IPP requests to the specified URI and tests and/or displays the results.
 %patch105 -p1 -b .osh-use-after-free
 # RHEL-147205 - endless poll loop in http_write when POLLHUP is returned
 %patch106 -p1 -b .httpwrite-endless-poll
-
 %patch107 -p1 -b .cve-2026-34980
 %patch108 -p1 -b .cve-2026-34980-conf
 %patch109 -p1 -b .cve-2026-34980-regression
 %patch110 -p1 -b .cve-2026-34980-ppd
+# RHEL-319633 CVE-2026-118978 cups: Denial of service through inadequate timeouts for stalled chunked HTTP requests
+%patch111 -p1 -b .busy-timeout
 
 
 sed -i -e '1iMaxLogSize 0' conf/cupsd.conf.in
@@ -1005,6 +1008,12 @@ rm -f %{cups_serverbin}/backend/smb
 %{_mandir}/man5/ipptoolfile.5.gz
 
 %changelog
+* Fri Dec 04 2026 Zdenek Dohnal <zdohnal@redhat.com> - 1:2.2.6-70
+- Set busy timeout on select timeout if needed
+
+* Thu Dec 03 2026 Zdenek Dohnal <zdohnal@redhat.com> - 1:2.2.6-69
+- RHEL-319633 CVE-2026-118978 cups: Denial of service through inadequate timeouts for stalled chunked HTTP requests
+
 * Wed Jun 03 2026 RHEL Packaging Agent <redhat-ymir-agent@redhat.com> - 1:2.2.6-68
 - RHEL-177947 CVE-2026-34980 cups: control character injection in option values
 
