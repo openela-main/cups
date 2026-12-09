@@ -22,7 +22,7 @@ Summary: CUPS printing system
 Name: cups
 Epoch: 1
 Version: 2.4.10
-Release: 18%{?dist}
+Release: 21%{?dist}
 # backend/failover.c - BSD-3-Clause
 # cups/md5* - Zlib
 # scheduler/colorman.c - Apache-2.0 WITH LLVM-exception AND BSD-2-Clause
@@ -143,6 +143,12 @@ Patch1025: 0001-Updated-cupsFileGetConf-and-cupsFilePutConf-to-escap.patch
 Patch1026: 0001-Fix-get_options-regression-Issue-1532.patch
 # https://github.com/OpenPrinting/cups/commit/3f2bdc293243bca938c6de23ba50e6d783189629
 Patch1027: 0001-Fix-filter-PPD-keyword-processing-Issue-1562.patch
+# RHEL-188070 memory leaks when creating print queue based on IPP server from ippeveprinter
+# https://github.com/OpenPrinting/cups/commit/319381ee8b861c71b4f96a6a1f9c819c78d6e3be
+# https://github.com/OpenPrinting/cups/commit/42a932b6124cd10bdc2206019bcd05e9b559220e
+Patch1028: 0001-Fix-PPD-cache-memory-leaks.patch
+# RHEL-319632 CVE-2026-118978 cups: Denial of service through inadequate timeouts for stalled chunked HTTP requests
+Patch1029: 0001-Add-busy-timeout-for-client-connections-that-aren-t-.patch
 
 
 ##### Patches removed because IMHO they aren't no longer needed
@@ -424,6 +430,10 @@ to CUPS daemon. This solution will substitute printer drivers and raw queues in 
 %patch -P 1025 -p1 -b .cve-2026-34980-conf-escape
 %patch -P 1026 -p1 -b .cve-2026-34980-get-options
 %patch -P 1027 -p1 -b .cve-2026-34980-ppd-keyword
+# RHEL-188070 memory leaks when creating print queue based on IPP server from ippeveprinter
+%patch -P 1028 -p1 -b .ppd-cache-memleak
+# RHEL-319632 CVE-2026-118978 cups: Denial of service through inadequate timeouts for stalled chunked HTTP requests
+%patch -P 1029 -p1 -b .busy-timeout
 
 
 # Log to the system journal by default (bug #1078781, bug #1519331).
@@ -895,6 +905,15 @@ rm -f %{cups_serverbin}/backend/smb
 %{_mandir}/man7/ippeveps.7.gz
 
 %changelog
+* Fri Dec 04 2026 Zdenek Dohnal <zdohnal@redhat.com> - 1:2.4.10-21
+- Set busy timeout on select timeout
+
+* Thu Dec 03 2026 Zdenek Dohnal <zdohnal@redhat.com> - 1:2.4.10-20
+- RHEL-319632 CVE-2026-118978 cups: Denial of service through inadequate timeouts for stalled chunked HTTP requests
+
+* Thu Nov 19 2026 Petr Dancak <pdancak@redhat.com> - 1:2.4.10-19
+- RHEL-188070 memory leaks when creating print queue based on IPP server from ippeveprinter
+
 * Mon Jun 22 2026 RHEL Packaging Agent <redhat-ymir-agent@redhat.com> - 1:2.4.10-18
 - RHEL-177945 CVE-2026-34980 cups: control character injection in option values
 

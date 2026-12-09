@@ -1,0 +1,48 @@
+From 319381ee8b861c71b4f96a6a1f9c819c78d6e3be Mon Sep 17 00:00:00 2001
+From: Michael R Sweet <msweet@msweet.org>
+Date: Tue, 23 Jun 2026 11:06:17 -0400
+Subject: [PATCH] Fix PPD cache memory leaks (Issues #1629, #1344)
+
+Combined backport of two upstream commits which fix memory leaks in
+_ppdCacheDestroy(), reported when creating a print queue based on IPP
+server from ippeveprinter:
+
+319381ee8b861c71b4f96a6a1f9c819c78d6e3be (Michael R Sweet):
+  Fix PPD cache memory leak (Issue #1629) - free pc->templates and
+  the pc->presets[][] option arrays.
+
+42a932b6124cd10bdc2206019bcd05e9b559220e (Zdenek Dohnal):
+  Backport more fixes for PPD cache leaks (Issue #1344) - free the
+  pc->sides_* strings.
+---
+ cups/ppd-cache.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/cups/ppd-cache.c b/cups/ppd-cache.c
++++ b/cups/ppd-cache.c
+@@ -2153,12 +2153,25 @@
+   free(pc->charge_info_uri);
+   free(pc->password);
+ 
++  free(pc->sides_option);
++  free(pc->sides_1sided);
++  free(pc->sides_2sided_long);
++  free(pc->sides_2sided_short);
++
+   cupsArrayDelete(pc->mandatory);
+ 
+   cupsArrayDelete(pc->support_files);
+ 
+   cupsArrayDelete(pc->strings);
+ 
++  cupsArrayDelete(pc->templates);
++
++  for (i = _PWG_PRINT_COLOR_MODE_MONOCHROME;
++       i < _PWG_PRINT_COLOR_MODE_MAX; i ++)
++    for (int j = _PWG_PRINT_QUALITY_DRAFT; j < _PWG_PRINT_QUALITY_MAX; j ++)
++      if (pc->num_presets[i][j])
++	cupsFreeOptions(pc->num_presets[i][j], pc->presets[i][j]);
++
+   free(pc);
+ }
+ 
